@@ -224,6 +224,28 @@ public class ControlGameTests {
         });
     }
 
+    /** Liquid flowing back into a spot drained moments ago is worth nothing; the memory survives a save and reload. */
+    @GameTest(template = ARENA)
+    public static void refilledLiquidIsNotFuelAgain(GameTestHelper helper) {
+        ReactorCoreBlockEntity core = ignite(helper, false);
+        BlockPos spot = core.getBlockPos().offset(6, -1, 0), other = spot.east();
+        long first = call(core, "liquidMass", spot);
+        long again = call(core, "liquidMass", spot);
+        long elsewhere = call(core, "liquidMass", other);
+        helper.assertTrue(first == ReactorConfig.FLUID_MASS.get(), "a first drain should be worth fluidMass, was " + first);
+        helper.assertTrue(again == ReactorConfig.REFILL_FLUID_MASS.get(), "a refill should be worth refillFluidMass, was " + again);
+        helper.assertTrue(elsewhere == ReactorConfig.FLUID_MASS.get(), "a new spot should still count, was " + elsewhere);
+
+        ServerLevel level = helper.getLevel();
+        net.minecraft.nbt.CompoundTag saved = core.saveWithFullMetadata(level.registryAccess());
+        ReactorCoreBlockEntity copy = (ReactorCoreBlockEntity) net.minecraft.world.level.block.entity.BlockEntity.loadStatic(
+                core.getBlockPos(), core.getBlockState(), saved, level.registryAccess());
+        copy.setLevel(level);
+        long afterReload = call(copy, "liquidMass", spot);
+        helper.assertTrue(afterReload == ReactorConfig.REFILL_FLUID_MASS.get(), "the drained spots should survive a reload, refill was worth " + afterReload);
+        helper.succeed();
+    }
+
     // ------------------------------------------------------------------ redstone port
 
     /** On the stability channel the port puts out the same 0-15 as a comparator would. */
