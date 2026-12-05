@@ -27,6 +27,14 @@ public enum ReactorState {
         return this == STABLE || this == WARNING || this == SHUTTING_DOWN || this == PRE_MELTDOWN;
     }
 
+    /**
+     * States where the disc is still spinning under the crew's control: the generating states and the meltdowns,
+     * where the controls stay live (they can't save the core, but they set how fast the countdown runs).
+     */
+    public boolean spins() {
+        return generates() || isMeltdown();
+    }
+
     public boolean isMeltdown() {
         return this == MELTDOWN_1 || this == MELTDOWN_2;
     }

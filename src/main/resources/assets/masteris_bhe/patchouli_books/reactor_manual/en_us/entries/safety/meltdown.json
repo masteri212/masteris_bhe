@@ -6,17 +6,22 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "$(danger)Pre-meltdown$() lasts $(num)90$() seconds.$(br2)Fix whatever caused it. If stability gets back above 35%, stress is under 90% and the structure is whole, the reactor recovers.",
+      "text": "$(danger)Pre-meltdown$() lasts about $(num)90$() seconds, faster or slower depending on how the reactor is doing (see $(thing)Countdown speed$()).$(br2)Fix whatever caused it. If stability gets back above 35%, stress is under 90% and the structure is whole, the reactor recovers.",
       "title": "Pre-meltdown"
     },
     {
       "type": "patchouli:text",
-      "text": "$(num)120$() seconds. The core pulls in mobs, players and items within $(num)20$() blocks and hurts anything close.$(br2)The black hole starts taking the reactor apart, about $(thing)one block a second$(); the $(l:safety/venting_lance)lance$() holds. A stabilizer whose emitter is gone stops firing.$(br2)Only the emergency vent can save it. $(danger)Get out.$()",
+      "title": "Countdown speed",
+      "text": "The pre-meltdown and meltdown countdowns aren't fixed. With low stability, ring stress, overspin, a breach, low mass or failures left running underneath, the timer $(danger)drops faster$() than a second a second, up to $(num)3x$(); held steady it drops $(good)slower$(), down to $(num)0.8x$().$(br2)$(thing)The controls stay live$() all the way through. Offset, laser, trim and SCRAM can't save a meltdown, but easing off buys time to vent or run."
+    },
+    {
+      "type": "patchouli:text",
+      "text": "About $(num)120$() seconds. The core pulls in mobs, players and items within $(num)20$() blocks and hurts anything close.$(br2)The black hole starts taking the reactor apart, about $(thing)one block a second$(); the $(l:safety/venting_lance)lance$() holds. A stabilizer whose emitter is gone stops firing.$(br2)Only the emergency vent can save it. $(danger)Get out.$()",
       "title": "Phase 1"
     },
     {
       "type": "patchouli:text",
-      "text": "$(num)60$() seconds. The pull reaches $(num)32$() blocks and hits much harder. It eats the reactor and the lance as fast as the ground. Then the core $(danger)collapses$().$(br2)Blast radius: $(num)50$() blocks plus 1 per 10,000 mass, up to $(num)80$().",
+      "text": "About $(num)60$() seconds. The pull reaches $(num)32$() blocks and hits much harder. It eats the reactor and the lance as fast as the ground. Then the core $(danger)collapses$().$(br2)Blast radius: $(num)50$() blocks plus 1 per 10,000 mass, up to $(num)80$().",
       "title": "Phase 2"
     }
   ]

@@ -39,7 +39,7 @@ public class SaveLoadGameTests {
     /** Everything the core saves (see ReactorCoreBlockEntity#saveAdditional), by field name. */
     private static final List<String> SAVED = List.of("state", "stability", "rpm", "resonanceDrift", "wobble", "precession",
             "axialTrim", "stress", "massDebt", "offset", "targetOffset", "laserPower", "stateTimer", "stateDuration",
-            "fault", "faultMask", "faultFixed", "pendingFault", "breached", "scrammed", "stabilizerGrace");
+            "fault", "faultMask", "faultFixed", "pendingFault", "breached", "scrammed", "stabilizerGrace", "alarmMuted");
 
     /** Pre-meltdown with a disc stall waiting underneath, odd values everywhere, a few seconds into the grace. */
     @GameTest(template = ARENA)

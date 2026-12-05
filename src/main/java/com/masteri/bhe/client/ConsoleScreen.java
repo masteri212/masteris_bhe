@@ -33,10 +33,13 @@ public class ConsoleScreen extends AbstractContainerScreen<ConsoleMenu> {
         button(ReactorCoreBlockEntity.BUTTON_LASER_DOWN, "laser_down", x + 116, y, 52);
         button(ReactorCoreBlockEntity.BUTTON_LASER_UP, "laser_up", x + 170, y, 54);
         ventButton = button(ReactorCoreBlockEntity.BUTTON_VENT, "vent", leftPos + 164, topPos + 114, 68);
+        muteButton = addRenderableWidget(Button.builder(Component.translatable("gui.masteris_bhe.button.mute"),
+                        b -> minecraft.gameMode.handleInventoryButtonClick(menu.containerId, ReactorCoreBlockEntity.BUTTON_MUTE))
+                .bounds(leftPos + imageWidth - 58, topPos + 3, 52, 13).build());
         ventButton.visible = menu.lanceFormed();
     }
 
-    private Button ventButton, jumpButton;
+    private Button ventButton, jumpButton, muteButton;
 
     private Button button(int id, String key, int x, int y, int width) {
         return addRenderableWidget(Button.builder(Component.translatable("gui.masteris_bhe.button." + key),
@@ -54,6 +57,8 @@ public class ConsoleScreen extends AbstractContainerScreen<ConsoleMenu> {
         } else {
             jumpButton.setMessage(Component.translatable("gui.masteris_bhe.button.jump"));
         }
+        muteButton.setMessage(Component.translatable(menu.alarmMuted() ? "gui.masteris_bhe.button.unmute" : "gui.masteris_bhe.button.mute")
+                .withStyle(menu.alarmMuted() ? net.minecraft.ChatFormatting.GOLD : net.minecraft.ChatFormatting.WHITE));
         ventButton.visible = menu.lanceFormed();
         ventButton.setMessage(Component.translatable(menu.ventArmed() ? "gui.masteris_bhe.button.vent_confirm" : "gui.masteris_bhe.button.vent")
                 .withStyle(menu.ventArmed() ? net.minecraft.ChatFormatting.RED : net.minecraft.ChatFormatting.GOLD));
@@ -73,7 +78,7 @@ public class ConsoleScreen extends AbstractContainerScreen<ConsoleMenu> {
         Component stateText = Component.translatable(state.translationKey()).withStyle(state.color);
         g.drawString(font, Component.translatable("gui.masteris_bhe.state", stateText), 12, 24, TEXT, false);
         if (state.isAlarm() || state == ReactorState.DISC_STALL) {
-            g.drawString(font, Component.translatable("gui.masteris_bhe.timer", menu.timerSeconds()), 160, 24, 0xFFFF6060, false);
+            g.drawString(font, ConsoleMonitorRenderer.timerText(menu), 150, 24, 0xFFFF6060, false);
         }
         if (!menu.formed()) {
             g.drawString(font, Component.translatable("gui.masteris_bhe.not_formed"), 12, 36, 0xFFFF8040, false);

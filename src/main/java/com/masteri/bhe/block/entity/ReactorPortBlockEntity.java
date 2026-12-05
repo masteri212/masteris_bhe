@@ -65,10 +65,10 @@ public class ReactorPortBlockEntity extends BlockEntity {
         return core == null ? 0 : (int) Math.round(core.getStability() / 100.0 * 15);
     }
 
-    /** While the reactor generates, push its power into neighbouring machines and cables. */
+    /** While the disc spins (running, or melting down), push its power into neighbouring machines and cables. */
     public void serverTick() {
         ReactorCoreBlockEntity core = core();
-        if (core == null || !core.getState().generates() || level == null) return;
+        if (core == null || !core.getState().spins() || level == null) return;
         for (Direction dir : Direction.values()) {
             BlockPos target = worldPosition.relative(dir);
             if (level.getBlockEntity(target) instanceof ReactorPortBlockEntity) continue;

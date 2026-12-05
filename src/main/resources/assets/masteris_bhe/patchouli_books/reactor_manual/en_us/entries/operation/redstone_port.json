@@ -1,0 +1,27 @@
+{
+  "name": "Reactor Redstone Port",
+  "icon": "masteris_bhe:reactor_redstone_port",
+  "category": "masteris_bhe:operation",
+  "sortnum": 1,
+  "pages": [
+    {
+      "type": "patchouli:spotlight",
+      "item": "masteris_bhe:reactor_redstone_port",
+      "text": "Wire the reactor into redstone. Place it anywhere within $(num)32$() blocks of the core (like a console). $(thing)Use it$() to pick what it does; sneak-use goes back. It lights up while its signal is on.$(br2)It puts its signal, $(num)0$() to $(num)15$(), out of every side: comparators, repeaters, Create's Redstone Links and Nixie Tubes all read it."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Readings",
+      "text": "$(li)Stability, ring stress, resonance: 0-100% as 0-15$(li)Spin: the safe limit is 7-8$(li)Wobble, stored charge$(li)Mass: 8 at the ignition minimum, 15 at twice it$(li)Countdown left: 15 when it starts, down to 1$(li)State: 1 stable, 4 warning, 6 stall, 7 fault, 10 pre-meltdown, 13/15 meltdown$(li)Failures going on, unpowered stabilizers, overcharged breakers"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Alarms and controls",
+      "text": "$(li)$(thing)Alarm$(): 15 while anything is failing$(li)$(thing)Alarm sounding$(): the same, but off while the console's alarm is muted$(br)The control settings take redstone $(thing)in$(): each pulse presses a console button.$(li)$(warn)VENT control$(): fires the $(l:safety/venting_lance)Venting Lance$(). Like the button: one pulse arms it, a second within 5 seconds fires.$(li)$(danger)SCRAM control$()$(li)$(thing)Alarm mute control$()"
+    },
+    {
+      "type": "patchouli:crafting",
+      "recipe": "masteris_bhe:reactor_redstone_port"
+    }
+  ]
+}

@@ -32,7 +32,12 @@
     {
       "type": "patchouli:text",
       "title": "One on top of another",
-      "text": "Failures stack. If a new one hits while you're dealing with another (a breach during a fault, a stall during pre-meltdown), the first is $(thing)put on hold$(), its timer paused, and comes back exactly as it was once the new one is handled. The console shows what's waiting: $(thing)Then: ...$()$(br2)A failure that runs out of time stays underneath with half its time back. Only a vent or a meltdown clears them all."
+      "text": "Failures stack, and $(danger)the ones underneath keep running$(). If a new one hits while you're dealing with another (a breach during a fault, a stall during pre-meltdown), the first waits underneath with $(thing)its timer still counting down$(), and each one left running costs $(num)10%$() stability. The console shows the one closest to running out: $(thing)Also: ..., T-42s$().$(br2)You can fix a fault while it waits (realign, recalibrate); RESET it once it's back on top."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Left unattended",
+      "text": "A failure that runs out underneath gets worse, just as it would on top: a stall or fault drives the reactor into $(danger)pre-meltdown$() (or, if it's already there, takes $(num)20$() seconds off the countdown) and waits on with half its time back. A pre-meltdown that runs out underneath starts the $(danger)meltdown$().$(br2)Cause problems and they pile up. Only a vent or a meltdown clears them all."
     }
   ]
 }

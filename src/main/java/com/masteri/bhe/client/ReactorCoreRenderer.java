@@ -508,7 +508,7 @@ public class ReactorCoreRenderer implements BlockEntityRenderer<ReactorCoreBlock
 
         // The bending laser: its beam curves in, wraps round the black hole and falls in.
         BlockPos laser = core.getFiringLaser();
-        if (laser != null && horizon > 0.05F && state.generates()) {
+        if (laser != null && horizon > 0.05F && state.spins()) {
             renderLaser(core, pose, glow, laser, horizon, time);
         }
 

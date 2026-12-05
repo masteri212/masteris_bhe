@@ -17,7 +17,7 @@
     {
       "type": "patchouli:text",
       "title": "Buttons",
-      "text": "$(li)$(good)Ignite$(): start the reactor$(li)$(thing)Shutdown$(): safe stop$(li)$(danger)SCRAM$(): emergency stop$(li)$(thing)Jump$(): restart a stalled disc (RESET during a fault)$(li)$(thing)Offset -/+$(): spin$(li)$(thing)Laser -/+$(): laser power in 10% steps$(li)$(thing)◀ NW / SE ▶$(): axial trim against wobble$(li)$(warn)VENT$(): only with a Venting Lance"
+      "text": "$(li)$(good)Ignite$(): start the reactor$(li)$(thing)Shutdown$(): safe stop$(li)$(danger)SCRAM$(): emergency stop$(li)$(thing)Jump$(): restart a stalled disc (RESET during a fault)$(li)$(thing)Offset -/+$(): spin$(li)$(thing)Laser -/+$(): laser power in 10% steps$(li)$(thing)◀ NW / SE ▶$(): axial trim against wobble$(li)$(warn)VENT$(): only with a Venting Lance$(li)$(thing)Mute$() (top right): silence the alarm"
     },
     {
       "type": "patchouli:crafting",

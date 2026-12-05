@@ -219,6 +219,20 @@ public final class ReactorPeripheral implements IPeripheral {
         return read().ventArmed();
     }
 
+    @LuaFunction(mainThread = true)
+    public final boolean isAlarmMuted() throws LuaException {
+        return read().alarmMuted();
+    }
+
+    /**
+     * Every failure going on: the current one first, then those running underneath it, each as
+     * {state = "disc_stall", timer = seconds, fault = "mass_flash" or nil, faultSides = {...}}.
+     */
+    @LuaFunction(mainThread = true)
+    public final List<Map<String, Object>> getFailures() throws LuaException {
+        return core().describeFailures();
+    }
+
     /** Everything above in one table. */
     @LuaFunction(mainThread = true)
     public final Map<String, Object> getStatus() throws LuaException {
@@ -249,6 +263,8 @@ public final class ReactorPeripheral implements IPeripheral {
         status.put("unpoweredStabilizers", r.unpoweredStabilizers());
         status.put("lanceFormed", r.lanceFormed());
         status.put("ventArmed", r.ventArmed());
+        status.put("alarmMuted", r.alarmMuted());
+        status.put("failures", getFailures());
         return status;
     }
 
@@ -293,7 +309,16 @@ public final class ReactorPeripheral implements IPeripheral {
         return press(ReactorCoreBlockEntity.BUTTON_VENT);
     }
 
-    /** False if the reactor can't be adjusted right now (it isn't running steadily). */
+    /** Silences the alarm (true) until it's turned back on (false). */
+    @Nullable
+    @LuaFunction(mainThread = true)
+    public final String setAlarmMuted(boolean muted) throws LuaException {
+        ReactorCoreBlockEntity c = core();
+        if (c.isAlarmMuted() == muted) return null;
+        return press(ReactorCoreBlockEntity.BUTTON_MUTE);
+    }
+
+    /** False if the reactor can't be adjusted right now (the disc isn't spinning: offline, stalled or faulted). */
     @LuaFunction(mainThread = true)
     public final boolean setTargetOffset(int degrees) throws LuaException {
         return core().remoteSetTargetOffset(degrees);

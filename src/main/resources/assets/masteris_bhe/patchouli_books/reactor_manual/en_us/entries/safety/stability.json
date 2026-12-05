@@ -6,7 +6,12 @@
   "pages": [
     {
       "type": "patchouli:text",
-      "text": "Stability is the reactor's health, from 0 to 100%.$(br2)It drops with stabilizer offset, laser power, ring stress, low mass and unpowered stabilizers. It recovers slowly when you ease off.$(br2)$(good)Above 50%$(): Stable$(br)$(warn)Below 50%$(): Warning$(br)$(danger)Below 20%$(): Pre-meltdown"
+      "text": "Stability is the reactor's health, from 0 to 100%.$(br2)It drops with stabilizer offset, laser power, ring stress, low mass, a $(thing)light core$(), unpowered stabilizers and failures left running. It recovers slowly when you ease off.$(br2)$(good)Above 50%$(): Stable$(br)$(warn)Below 50%$(): Warning$(br)$(danger)Below 20%$(): Pre-meltdown"
+    },
+    {
+      "type": "patchouli:text",
+      "title": "The alarm",
+      "text": "The alarm sounds through stalls, faults, pre-meltdown and meltdown. $(thing)Mute$() (top right of the console) silences it until you press it again, whatever else goes wrong.$(br2)A $(l:operation/redstone_port)Reactor Redstone Port$() can drive your own alarm instead."
     },
     {
       "type": "patchouli:image",

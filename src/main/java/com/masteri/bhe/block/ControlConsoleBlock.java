@@ -49,6 +49,9 @@ public class ControlConsoleBlock extends FacingBlock implements EntityBlock {
     /** Screen layout, in units of 1/64 block, x to the right and y down from the screen's top-left corner. */
     public static final int UNITS = 64, SCREEN_WIDTH = COLUMNS * UNITS, SCREEN_HEIGHT = ROWS * UNITS;
 
+    /** Where the alarm mute button starts (the countdown is drawn to its left). */
+    public static final int MUTE_X = SCREEN_WIDTH - 52;
+
     public record Button(int id, String key, int x, int y, int w, int h) {
         public boolean contains(double px, double py) {
             return px >= x && px < x + w && py >= y && py < y + h;
@@ -66,7 +69,9 @@ public class ControlConsoleBlock extends FacingBlock implements EntityBlock {
             new Button(ReactorCoreBlockEntity.BUTTON_LASER_UP, "laser_up", 194, 147, 54, 18),
             new Button(ReactorCoreBlockEntity.BUTTON_TRIM_NW, "trim_nw", 8, 170, 56, 18),
             new Button(ReactorCoreBlockEntity.BUTTON_TRIM_SE, "trim_se", 70, 170, 56, 18),
-            new Button(ReactorCoreBlockEntity.BUTTON_VENT, "vent", 132, 170, 116, 18));
+            new Button(ReactorCoreBlockEntity.BUTTON_VENT, "vent", 132, 170, 116, 18),
+            // Up in the header, beside the countdown: silences the alarm until a new one starts.
+            new Button(ReactorCoreBlockEntity.BUTTON_MUTE, "mute", MUTE_X, 5, 44, 12));
 
     public ControlConsoleBlock(Properties properties) {
         super(properties);

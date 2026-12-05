@@ -22,6 +22,7 @@ public interface ReactorReadout {
     default int offset() { return (short) get(4); }
     default int targetOffset() { return (short) get(5); }
     default int laserPower() { return get(6); }
+    /** Seconds left on the current countdown (in a bad way, pre-meltdown and meltdown ones drop faster). */
     default int timerSeconds() { return get(7) & 0xFFFF; }
     default int energy() { return wide(8, 9); }
     default int mass() { return wide(10, 11); }
@@ -50,7 +51,7 @@ public interface ReactorReadout {
     default int axialTrim() { return (short) get(25); }
     /** How many failures (or a shutdown) are waiting underneath the current one. */
     default int pendingCount() { return get(26); }
-    /** The one that comes back next. */
+    /** The waiting failure closest to running out (or, with none timed, the one that comes back next). */
     default ReactorState pendingState() { return ReactorState.byId(get(27)); }
     default ReactorCoreBlockEntity.Fault pendingFault() {
         ReactorCoreBlockEntity.Fault[] all = ReactorCoreBlockEntity.Fault.values();
@@ -60,4 +61,8 @@ public interface ReactorReadout {
     default int pendingFaultMask() { return get(29); }
     /** How many stabilizers the core's power couldn't run last tick (0 while not running). */
     default int unpoweredStabilizers() { return get(32); }
+    /** Seconds left on the waiting failure closest to running out (failures underneath keep counting down); 0 if none. */
+    default int pendingTimerSeconds() { return get(33) & 0xFFFF; }
+    /** The crew silenced the alarm. */
+    default boolean alarmMuted() { return get(34) == 1; }
 }
