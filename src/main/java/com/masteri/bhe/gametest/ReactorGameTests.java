@@ -149,6 +149,11 @@ public class ReactorGameTests {
         core.fillForTesting(); // the ignition charge
         core.handleButton(null, ReactorCoreBlockEntity.BUTTON_IGNITE);
         if (core.getState() != ReactorState.STABLE) {
+            // A mass flash drains stabilizers well under the minimum: put the mass back, or the core runs light.
+            for (MassInputPortBlockEntity port : core.massPorts()) {
+                long want = 2L * ReactorConfig.MIN_MASS_PER_STABILIZER.get();
+                if (port.getMass() < want) port.addMass(want - port.getMass());
+            }
             set(core, "state", ReactorState.STABLE);
             set(core, "fault", ReactorCoreBlockEntity.Fault.NONE);
             set(core, "faultMask", 0);

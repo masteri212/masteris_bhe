@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+For Minecraft 1.21.1, NeoForge 21.1.262 or newer. Needs Patchouli.
 
 ### Changes
 - **Mass decides how steady the core is, and the bare minimum is shaky.** The core now holds steady at twice the
@@ -16,8 +18,10 @@
   stress, overspin, a breach, low mass and failures left running (up to 3x), slower while it's held steady (down to
   0.8x). A typical pre-meltdown runs at about 1.25x. Server config: `countdownMinRate`, `countdownMaxRate` (both 1 for fixed timers).
 - **The black hole drains liquids** in its reach: water, lava, modded fluids and the water in waterlogged blocks,
-  from the surface down, 1 mass per bucketful, in a stream of the liquid pulled into the horizon. Server config:
-  `pullFluids`, `fluidMass`.
+  from the surface down, 1 mass per bucketful, in a stream of the liquid pulled into the horizon. Liquid that flows
+  back into a spot it drained in the last 5 minutes (the sea refilling) is drained too, but boils off as steam for no
+  mass, so the sea can't feed a reactor forever. Server config: `pullFluids`, `fluidMass`, `fluidRefillMemorySeconds`,
+  `refillFluidMass`, `fluidMassPerMinute` (an optional cap, off by default).
 - **The controls stay live in a meltdown.** Offset, laser, trim and SCRAM still work (they can't save it, but they
   set how fast it runs out), and the Reactor Ports keep pushing power.
 

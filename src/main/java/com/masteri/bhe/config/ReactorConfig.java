@@ -152,6 +152,14 @@ public final class ReactorConfig {
             .define("pullFluids", true);
     public static final ModConfigSpec.IntValue FLUID_MASS = B.comment("Mass a black hole gets from each liquid source block (a bucketful) it drains.")
             .defineInRange("fluidMass", 1, 0, 1_000_000);
+    public static final ModConfigSpec.IntValue FLUID_REFILL_MEMORY_SECONDS = B.comment("How long a black hole remembers where it drained liquid. Liquid that flows back into one of those spots",
+                    "(the sea refilling the hole) is still drained, but is worth refillFluidMass instead of fluidMass, so a lake pays out",
+                    "once and the sea doesn't give endless mass. 0 forgets at once (every refill counts in full).")
+            .defineInRange("fluidRefillMemorySeconds", 300, 0, 86_400);
+    public static final ModConfigSpec.IntValue REFILL_FLUID_MASS = B.comment("Mass from liquid that flowed back into a spot drained within fluidRefillMemorySeconds. It boils off as steam.")
+            .defineInRange("refillFluidMass", 0, 0, 1_000_000);
+    public static final ModConfigSpec.IntValue FLUID_MASS_PER_MINUTE = B.comment("Most mass a black hole gets from liquids in a minute; it keeps draining past that, for no mass. 0: no cap.")
+            .defineInRange("fluidMassPerMinute", 0, 0, Integer.MAX_VALUE);
     public static final ModConfigSpec.IntValue MAX_BLOCKS_IN_FLIGHT = B.comment("Most torn-loose blocks flying into the black hole at once (each is an entity; lower it if it lags).")
             .defineInRange("maxBlocksInFlight", 300, 0, 5000);
     public static final ModConfigSpec.BooleanValue DESTROY_BLOCKS = B.comment("Whether a reactor collapse destroys blocks. Off: no crater (from a collapse or a Black Hole Bomb),",

@@ -197,6 +197,14 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     /** Liquid source blocks drained per tick (twice that once the pull escapes the ring), and the last drain sound. */
     private static final int MAX_DRAINED_PER_TICK = 4;
     private int lastDrainSound;
+    /**
+     * Where the black hole drained liquid lately (packed position -> game time), so liquid that flows back into the
+     * same spot (the sea refilling) is still drained but isn't fuel again (see liquidMass). Saved with the core.
+     */
+    private final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap drainedAt = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+    private static final int MAX_DRAIN_MEMORY = 16_384;
+    /** The optional cap on mass from liquids: when this minute started, and how much it has given so far. */
+    private long liquidMinuteStart, liquidMinuteMass;
     // Lag guards: at most ReactorConfig.MAX_BLOCKS_IN_FLIGHT torn blocks in the air, a capped number of
     // line-of-sight checks per tick, and a block still flying after this long is swallowed where it is.
     private static final int SIGHT_CHECKS_PER_TICK = 64, MAX_FLIGHT_TICKS = 200;
@@ -559,6 +567,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             long[] masses = stabilizerMasses();
             totalMass = masses[0] + masses[1] + masses[2] + masses[3];
         }
+        if (ticks % 600 == 0 && !drainedAt.isEmpty()) pruneDrained(level.getGameTime());
         if (ventTicks > 0) {
             ventTicks--;
             if (ventEmergency) emergencyVentEffects();
@@ -2404,14 +2413,31 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         boolean water = fluid.is(net.minecraft.tags.FluidTags.WATER);
         ItemStack taken = pickup.pickupBlock(null, level, pos, block);
         if (taken.isEmpty() && level.getBlockState(pos) == block) return false;
-        addAbsorbedMass(ReactorConfig.FLUID_MASS.get());
-        // The stream: specks of the liquid strung along the line to the black hole, a splash where it left.
+        long mass = liquidMass(pos);
+        if (mass > 0) addAbsorbedMass(mass);
         Vec3 from = Vec3.atCenterOf(pos);
         Vec3 to = center.add(from.subtract(center).normalize().scale(hole));
+        RandomSource rand = level.random;
+        if (mass <= 0) {
+            // Liquid that flowed back in (or past the cap) boils off at the horizon instead of feeding the core:
+            // pale steam drawn in, a puff and a hiss where it left.
+            net.minecraft.core.particles.DustParticleOptions steam = new net.minecraft.core.particles.DustParticleOptions(
+                    new org.joml.Vector3f(0.92F, 0.94F, 0.97F), 1.0F);
+            for (int i = 0; i < 6; i++) {
+                Vec3 at = from.lerp(to, rand.nextDouble());
+                server.sendParticles(steam, at.x, at.y, at.z, 1, 0.15, 0.15, 0.15, 0);
+            }
+            server.sendParticles(lava ? ParticleTypes.LARGE_SMOKE : ParticleTypes.CLOUD, from.x, from.y + 0.5, from.z, 3, 0.25, 0.1, 0.25, 0.02);
+            if (ticks - lastDrainSound >= 10) {
+                lastDrainSound = ticks;
+                level.playSound(null, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.3F, 0.8F + rand.nextFloat() * 0.4F);
+            }
+            return true;
+        }
+        // The stream: specks of the liquid strung along the line to the black hole, a splash where it left.
         org.joml.Vector3f color = lava ? new org.joml.Vector3f(1.0F, 0.45F, 0.1F)
                 : water ? new org.joml.Vector3f(0.25F, 0.46F, 0.89F) : new org.joml.Vector3f(0.6F, 0.5F, 0.8F);
         net.minecraft.core.particles.DustParticleOptions speck = new net.minecraft.core.particles.DustParticleOptions(color, 1.2F);
-        RandomSource rand = level.random;
         for (int i = 0; i < 10; i++) {
             Vec3 at = from.lerp(to, rand.nextDouble());
             server.sendParticles(speck, at.x, at.y, at.z, 1, 0.12, 0.12, 0.12, 0);
@@ -2424,6 +2450,50 @@ public class ReactorCoreBlockEntity extends BlockEntity {
                     0.6F, 0.6F + rand.nextFloat() * 0.3F);
         }
         return true;
+    }
+
+    /**
+     * The mass one drained liquid source is worth. A spot the black hole already drained within the last
+     * fluidRefillMemorySeconds is liquid flowing back in (the sea refilling a hole): it's drained all the same, but
+     * worth only refillFluidMass (0). So a lake pays out once, and the sea pays out its first layer, then pours in
+     * forever as steam. With fluidMassPerMinute set, liquids give no more than that a minute.
+     */
+    private long liquidMass(BlockPos pos) {
+        long now = level == null ? 0 : level.getGameTime();
+        long memory = ReactorConfig.FLUID_REFILL_MEMORY_SECONDS.get() * 20L;
+        boolean refill = false;
+        if (memory > 0) {
+            long key = pos.asLong();
+            if (drainedAt.containsKey(key)) refill = now - drainedAt.get(key) <= memory;
+            drainedAt.put(key, now);
+            if (drainedAt.size() > MAX_DRAIN_MEMORY) pruneDrained(now);
+        }
+        long mass = refill ? ReactorConfig.REFILL_FLUID_MASS.get() : ReactorConfig.FLUID_MASS.get();
+        int cap = ReactorConfig.FLUID_MASS_PER_MINUTE.get();
+        if (cap > 0 && mass > 0) {
+            if (now - liquidMinuteStart >= 1200 || now < liquidMinuteStart) {
+                liquidMinuteStart = now;
+                liquidMinuteMass = 0;
+            }
+            mass = Math.min(mass, Math.max(0, cap - liquidMinuteMass));
+            liquidMinuteMass += mass;
+        }
+        return mass;
+    }
+
+    /**
+     * Forgets drained spots older than the memory. If there are still too many (a huge body of water), the oldest
+     * half goes, so the newest (the ones most likely to refill next) are kept.
+     */
+    private void pruneDrained(long now) {
+        long memory = ReactorConfig.FLUID_REFILL_MEMORY_SECONDS.get() * 20L;
+        drainedAt.long2LongEntrySet().removeIf(e -> memory <= 0 || now - e.getLongValue() > memory || e.getLongValue() > now);
+        if (drainedAt.size() > MAX_DRAIN_MEMORY) {
+            long[] times = drainedAt.values().toLongArray();
+            java.util.Arrays.sort(times);
+            long cutoff = times[times.length / 2];
+            drainedAt.long2LongEntrySet().removeIf(e -> e.getLongValue() < cutoff);
+        }
     }
 
     /** Blocks are only torn off a surface: something solid deep in the ground stays put until it's uncovered. */
@@ -2668,6 +2738,16 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         tag.putBoolean("FaultFixed", faultFixed);
         if (preview != null) tag.putString("Preview", preview.name());
         tag.putInt("Energy", energy.getEnergyStored());
+        if (!drainedAt.isEmpty()) {
+            long[] spots = new long[drainedAt.size()], times = new long[drainedAt.size()];
+            int i = 0;
+            for (var e : drainedAt.long2LongEntrySet()) {
+                spots[i] = e.getLongKey();
+                times[i++] = e.getLongValue();
+            }
+            tag.putLongArray("DrainedSpots", spots);
+            tag.putLongArray("DrainedTimes", times);
+        }
         ListTag ports = new ListTag();
         for (BlockPos p : reactorPorts) ports.add(NbtUtils.writeBlockPos(p));
         tag.put("Ports", ports);
@@ -2744,6 +2824,11 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             clientSynced = true;
         }
         energy.setEnergy(tag.getInt("Energy"));
+        if (tag.contains("DrainedSpots")) { // saved data only (the client's update tag doesn't carry it)
+            long[] spots = tag.getLongArray("DrainedSpots"), times = tag.getLongArray("DrainedTimes");
+            drainedAt.clear();
+            for (int i = 0; i < Math.min(spots.length, times.length); i++) drainedAt.put(spots[i], times[i]);
+        }
         reactorPorts.clear();
         for (Tag t : tag.getList("Ports", Tag.TAG_INT_ARRAY)) {
             if (t instanceof net.minecraft.nbt.IntArrayTag arr && arr.size() == 3) {

@@ -27,7 +27,7 @@
     {
       "type": "patchouli:text",
       "title": "Liquids",
-      "text": "The black hole $(thing)drains liquids$() in its reach too: water, lava, modded fluids, and the water out of waterlogged blocks. It sucks a lake down from the surface, a few blocks a tick, $(num)1$() mass per bucketful. What's under the water is only torn loose once it's dry.$(br2)Build next to the sea and it will try to drink it: the sea refills as fast as it drains."
+      "text": "The black hole $(thing)drains liquids$() in its reach too: water, lava, modded fluids, and the water out of waterlogged blocks. It sucks a lake down from the surface, a few blocks a tick, $(num)1$() mass per bucketful. What's under the water is only torn loose once it's dry.$(br2)Liquid that $(thing)flows back in$() where it just drained (the sea refilling the hole) is drained too, but it boils off as $(thing)steam$() and gives no mass. A lake pays out once; the sea, only its first layer."
     }
   ]
 }
