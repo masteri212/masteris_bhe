@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+- **Mass decides how steady the core is, and the bare minimum is shaky.** The core now holds steady at twice the
+  ignition minimum (what the ignition minimum used to feel like). At the minimum, spin shakes it almost 3x as hard,
+  being light costs up to 15% stability, and its stability flutters. Server config: `steadyMass`,
+  `lightCoreInstability`; `maxSpinShake` now defaults to 4 (an existing config file keeps its old 2).
+- **Failures underneath keep running.** A failure interrupted by a newer one no longer pauses: its timer keeps
+  counting down, each one left running costs 10% stability, and one that runs out gets worse as it would on top (a
+  stall or fault drives the reactor into pre-meltdown or takes 20 s off its countdown; a pre-meltdown starts the
+  meltdown). Faults waiting underneath can be fixed while they wait. The console shows the one closest to running
+  out, with its timer. Server config: `stackedFailureStability`, `unattendedFailurePenaltySeconds`.
+- **Pre-meltdown and meltdown countdowns run at the reactor's pace**: the timer drops faster with low stability, ring
+  stress, overspin, a breach, low mass and failures left running (up to 3x), slower while it's held steady (down to
+  0.8x). A typical pre-meltdown runs at about 1.25x. Server config: `countdownMinRate`, `countdownMaxRate` (both 1 for fixed timers).
+- **The black hole drains liquids** in its reach: water, lava, modded fluids and the water in waterlogged blocks,
+  from the surface down, 1 mass per bucketful, in a stream of the liquid pulled into the horizon. Server config:
+  `pullFluids`, `fluidMass`.
+- **The controls stay live in a meltdown.** Offset, laser, trim and SCRAM still work (they can't save it, but they
+  set how fast it runs out), and the Reactor Ports keep pushing power.
+
+### Added
+- **Alarm mute** on the console (top right) and the old console panel. It silences the alarm until it's turned
+  back on. Computers: `isAlarmMuted()`, `setAlarmMuted(bool)`.
+- **Reactor Redstone Port**: place it within 32 blocks of a core and use it to pick a channel. It reads stability,
+  stress, spin, resonance, wobble, mass, charge, countdown, state, alarm, alarm sounding, failures, unpowered
+  stabilizers or breakers out as 0-15 on every side (for comparators, Create's Redstone Links and Nixie Tubes...),
+  or takes redstone in to press VENT (pulse twice to fire the lance), SCRAM or the alarm mute. Also a computer
+  peripheral.
+- Computers: `getFailures()` (every failure going on, with its timer).
+
 ## 1.0.0
 
 For Minecraft 1.21.1, NeoForge 21.1.262 or newer. Needs Patchouli.

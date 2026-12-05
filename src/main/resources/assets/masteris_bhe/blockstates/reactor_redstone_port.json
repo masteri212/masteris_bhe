@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "masteris_bhe:block/reactor_redstone_port"
+    },
+    "lit=true": {
+      "model": "masteris_bhe:block/reactor_redstone_port_on"
+    }
+  }
+}

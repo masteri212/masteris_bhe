@@ -11,6 +11,7 @@ import com.masteri.bhe.block.entity.ResearchCoreBlockEntity;
 import com.masteri.bhe.block.entity.MassInputPortBlockEntity;
 import com.masteri.bhe.block.entity.ReactorCoreBlockEntity;
 import com.masteri.bhe.block.entity.ReactorPortBlockEntity;
+import com.masteri.bhe.block.entity.ReactorRedstonePortBlockEntity;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -29,6 +30,9 @@ public final class ModBlockEntities {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ReactorPortBlockEntity>> REACTOR_PORT =
             BLOCK_ENTITIES.register("reactor_port", () ->
                     BlockEntityType.Builder.of(ReactorPortBlockEntity::new, ModBlocks.REACTOR_PORT.get()).build(null));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<ReactorRedstonePortBlockEntity>> REACTOR_REDSTONE_PORT =
+            BLOCK_ENTITIES.register("reactor_redstone_port", () ->
+                    BlockEntityType.Builder.of(ReactorRedstonePortBlockEntity::new, ModBlocks.REACTOR_REDSTONE_PORT.get()).build(null));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BendingLaserBlockEntity>> BENDING_LASER =
             BLOCK_ENTITIES.register("bending_laser", () ->
                     BlockEntityType.Builder.of(BendingLaserBlockEntity::new, ModBlocks.BENDING_LASER.get()).build(null));

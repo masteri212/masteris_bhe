@@ -22,15 +22,19 @@ For the exact numbers, see the **[wiki](https://github.com/masteri212/masteris_b
 - A large multiblock: the core, a 35-block Containment Ring, four Stabilizers (5 x 5 x 7 each), two optional Axial
   Stabilizers, a Venting Lance and a 4 x 3 Control Console monitor wall.
 - **Mass** is the fuel. Every block is 1 mass, fed by hand, hopper or pipe; a running black hole also tears loose and
-  swallows blocks and items around it.
+  swallows blocks, items and liquids around it.
 - **Power** two ways: angle the stabilizers to spin the disc (output grows with the square of the spin, about
   200,000 RF/t at 4,000 rpm), or fire the Bending Laser around the core for a gain paid for in mass.
 - A resonance band to tune into, precession wobble to trim, and stability, ring stress and spin to keep an eye on.
+  The more mass, the steadier the core: one at the bare minimum is shaky.
+- An alarm mute on the console, and a **Reactor Redstone Port** that reads any of the reactor's numbers out as
+  redstone (Create's Redstone Links and Nixie Tubes included) or fires the Venting Lance, SCRAMs or mutes on a signal.
 
 ### Things going wrong
 - Disc stalls, overspin, starvation, ignition and shutdown faults, stabilizer desync, mass flash, cracked lenses and
   singularity rebounds. Every failure can be fixed skillfully, fixed safely at a cost, or left to run out.
-- Failures stack: a new one doesn't wipe out the one you were already dealing with.
+- Failures stack, and the ones underneath keep running: cause problems and they pile up.
+- Pre-meltdown and meltdown countdowns run faster the worse the reactor is doing, and the controls stay live to the end.
 - Pre-meltdown, a two-phase meltdown that takes the reactor apart, and an emergency vent through the Venting Lance.
 - A collapse carves a crater and leaves a **dark energy zone**: low gravity, corrupted terrain and mobs, Unstable
   Dark Ore, and its own creatures (Drifters, Lensing Stalkers that only move when you aren't looking), ending in a
@@ -78,7 +82,8 @@ Server settings live in `config/masteris_bhe-server.toml` (also editable from th
 them with its own copy in `<world>/serverconfig/`. Every option has a description in the file. Among them:
 
 - **Reactor:** ignition RF and minimum mass, the dimensions reactors may be ignited in, stability and recovery
-  thresholds, spin, resonance and laser numbers, failure and meltdown timers, meltdown pull, link ranges, and how
+  thresholds, how steady mass makes the core, spin, resonance and laser numbers, failure and meltdown timers and how
+  fast countdowns run, how much failures left running cost, meltdown pull, link ranges, and how
   much mass a block, a swallowed item or a creature is worth
 - **Collapses and zones:** whether collapses destroy blocks, crater and zone size, fallout, gravity, chunk loading,
   ore and discharge chances, corrupted mob bonuses, mob caps and the Echo's cooldown

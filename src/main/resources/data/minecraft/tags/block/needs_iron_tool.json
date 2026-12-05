@@ -4,6 +4,7 @@
     "masteris_bhe:ring_frame",
     "masteris_bhe:ring_beam_port",
     "masteris_bhe:reactor_port",
+    "masteris_bhe:reactor_redstone_port",
     "masteris_bhe:stabilizer_casing",
     "masteris_bhe:stabilizer_emitter",
     "masteris_bhe:stabilizer_coil",

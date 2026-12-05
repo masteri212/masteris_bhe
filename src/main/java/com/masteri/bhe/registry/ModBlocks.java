@@ -14,6 +14,7 @@ import com.masteri.bhe.block.HorizonGateBlock;
 import com.masteri.bhe.block.NeutroniumBlock;
 import com.masteri.bhe.block.MassInputPortBlock;
 import com.masteri.bhe.block.ReactorPortBlock;
+import com.masteri.bhe.block.ReactorRedstonePortBlock;
 import com.masteri.bhe.block.ReactorCoreBlock;
 import com.masteri.bhe.block.ResearchCoreBlock;
 import com.masteri.bhe.block.StabilizerConsoleBlock;
@@ -66,6 +67,9 @@ public final class ModBlocks {
     public static final DeferredBlock<AssemblyPartBlock> LANCE_EMITTER = BLOCKS.registerBlock("lance_emitter", AssemblyPartBlock::new, machine(MapColor.COLOR_ORANGE).lightLevel(s -> 9));
     public static final DeferredBlock<ControlConsoleBlock> CONTROL_CONSOLE = BLOCKS.registerBlock("control_console",
             ControlConsoleBlock::new, machine(MapColor.COLOR_GRAY).noOcclusion().lightLevel(s -> 5));
+    /** Reads the reactor out as redstone, or takes redstone in to press VENT, SCRAM or the alarm mute. */
+    public static final DeferredBlock<ReactorRedstonePortBlock> REACTOR_REDSTONE_PORT = BLOCKS.registerBlock("reactor_redstone_port",
+            ReactorRedstonePortBlock::new, machine(MapColor.COLOR_RED).lightLevel(s -> s.getValue(ReactorRedstonePortBlock.LIT) ? 7 : 0));
     public static final DeferredBlock<Block> ALARM_LIGHT = BLOCKS.registerSimpleBlock("alarm_light",
             machine(MapColor.COLOR_YELLOW).noOcclusion().lightLevel(s -> 10).strength(2.0F, 6.0F));
 

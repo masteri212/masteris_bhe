@@ -11,7 +11,7 @@
     },
     {
       "type": "patchouli:text",
-      "text": "Each stabilizer needs at least $(num)10,000$() mass before ignition. There is $(thing)no maximum$().$(br2)More mass runs longer, but makes a bigger crater if it all goes wrong.$(br2)A comparator shows how close a port is to the ignition minimum.",
+      "text": "Each stabilizer needs at least $(num)10,000$() mass before ignition. There is $(thing)no maximum$().$(br2)The bare minimum runs, but $(warn)shakily$(): the core only holds steady at about twice it (see $(l:operation/rotation)Rotation$()). More mass runs longer, but makes a bigger crater if it all goes wrong.$(br2)A comparator shows how close a port is to the ignition minimum.",
       "title": "How much?"
     },
     {
@@ -23,6 +23,11 @@
       "type": "patchouli:text",
       "title": "Storage",
       "text": "Chests, barrels, furnaces and anything else that stores items go in too, contents and all: $(num)1$() mass for the block plus $(num)1$() per item inside. A full chest is worth $(num)1,729$().$(br2)This mod's own machines (the laser, consoles, research core, the bomb) are never torn off.$(br2)If a vent lets a torn block fall instead, it lands with its contents back in it."
+    },
+    {
+      "type": "patchouli:text",
+      "title": "Liquids",
+      "text": "The black hole $(thing)drains liquids$() in its reach too: water, lava, modded fluids, and the water out of waterlogged blocks. It sucks a lake down from the surface, a few blocks a tick, $(num)1$() mass per bucketful. What's under the water is only torn loose once it's dry.$(br2)Build next to the sea and it will try to drink it: the sea refills as fast as it drains."
     }
   ]
 }

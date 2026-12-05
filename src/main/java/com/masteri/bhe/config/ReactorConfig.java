@@ -68,14 +68,21 @@ public final class ReactorConfig {
     public static final ModConfigSpec.DoubleValue MASS_POWER_EXPONENT = B.comment("How much more RF the spin makes with more mass: output (and how much energy the spin holds) is",
                     "multiplied by (mass / ignition minimum) ^ this. 1: four times the mass, four times the power. 0: mass doesn't matter.")
             .defineInRange("massPowerExponent", 1.0, 0.0, 3.0);
+    public static final ModConfigSpec.DoubleValue STEADY_MASS = B.comment("Total mass, as a multiple of the ignition minimum (all four stabilizers at minMassPerStabilizer), at which",
+                    "the core holds steady: spin shake is 1 and being light costs no stability. A core lighter than this shakes more",
+                    "and loses stability (see lightCoreInstability). 1: a core at the ignition minimum is already steady.")
+            .defineInRange("steadyMass", 2.0, 1.0, 100.0);
+    public static final ModConfigSpec.IntValue LIGHT_CORE_INSTABILITY = B.comment("Stability (%) a core at the ignition minimum of mass loses just from being light, falling to 0 at the",
+                    "steady mass. A light core's stability also flutters. 0 turns both off.")
+            .defineInRange("lightCoreInstability", 15, 0, 100);
     public static final ModConfigSpec.DoubleValue MASS_STEADINESS = B.comment("How much more mass steadies the spin. Spin shake (what the offset and overspin cost in stability, how fast",
-                    "ring stress builds and how hard the disc wobbles) is (ignition minimum of mass / mass) ^ this.",
+                    "ring stress builds and how hard the disc wobbles) is (steady mass / mass) ^ this.",
                     "1: twice the mass, half the shake. 1.5: twice the mass, about a third. 0: mass doesn't matter.")
             .defineInRange("massSteadiness", 1.5, 0.0, 5.0);
-    public static final ModConfigSpec.DoubleValue MIN_SPIN_SHAKE = B.comment("The least spin shake any amount of mass brings it down to (1 is the ignition minimum's).")
+    public static final ModConfigSpec.DoubleValue MIN_SPIN_SHAKE = B.comment("The least spin shake any amount of mass brings it down to (1 is the steady mass's).")
             .defineInRange("minSpinShake", 0.1, 0.0, 1.0);
-    public static final ModConfigSpec.DoubleValue MAX_SPIN_SHAKE = B.comment("The most spin shake too little mass can cause.")
-            .defineInRange("maxSpinShake", 2.0, 1.0, 10.0);
+    public static final ModConfigSpec.DoubleValue MAX_SPIN_SHAKE = B.comment("The most spin shake too little mass can cause (the ignition minimum is about 2.8 with the defaults).")
+            .defineInRange("maxSpinShake", 4.0, 1.0, 10.0);
     public static final ModConfigSpec.IntValue RESONANCE_RPM = B.comment("Center of the resonance band (where spin turns into RF at full efficiency) at the ignition minimum of mass.",
                     "It rises with the square root of the mass, stays under 95% of the safe spin, and drifts on its own.")
             .defineInRange("resonanceRpm", 2500, 100, 1_000_000);
@@ -113,12 +120,23 @@ public final class ReactorConfig {
             .defineInRange("breachVentMassFraction", 0.75, 0.0, 1.0);
     public static final ModConfigSpec.IntValue REBOUND_DRAIN_RF = B.comment("Singularity rebound: drain the core's charge below this to let it close.")
             .defineInRange("reboundDrainRf", 5_000_000, 0, Integer.MAX_VALUE);
-    public static final ModConfigSpec.IntValue PRE_MELTDOWN_SECONDS = B.comment("Pre-meltdown countdown: time to bring stability, stress and the structure back before meltdown starts.")
+    public static final ModConfigSpec.IntValue PRE_MELTDOWN_SECONDS = B.comment("Pre-meltdown countdown, at normal speed: time to bring stability, stress and the structure back before meltdown starts.")
             .defineInRange("preMeltdownSeconds", 90, 5, 3600);
-    public static final ModConfigSpec.IntValue MELTDOWN_1_SECONDS = B.comment("Meltdown phase 1: the core pulls things in and starts eating the reactor. Only the emergency vent saves it.")
+    public static final ModConfigSpec.IntValue MELTDOWN_1_SECONDS = B.comment("Meltdown phase 1, at normal speed (see countdownMinRate): the core pulls things in and starts eating the reactor.", "Only the emergency vent saves it.")
             .defineInRange("meltdownPhase1Seconds", 120, 5, 3600);
-    public static final ModConfigSpec.IntValue MELTDOWN_2_SECONDS = B.comment("Meltdown phase 2: a stronger, wider pull, then the core collapses.")
+    public static final ModConfigSpec.IntValue MELTDOWN_2_SECONDS = B.comment("Meltdown phase 2, at normal speed: a stronger, wider pull, then the core collapses.")
             .defineInRange("meltdownPhase2Seconds", 60, 5, 3600);
+    public static final ModConfigSpec.DoubleValue COUNTDOWN_MIN_RATE = B.comment("Pre-meltdown and meltdown countdowns run faster the worse the reactor is doing (low stability, ring",
+                    "stress, overspin, a breach, low mass, failures left running underneath) and slower while it's held steady.",
+                    "This is the slowest they can run, as a multiple of normal speed. Set both rates to 1 for fixed timers.")
+            .defineInRange("countdownMinRate", 0.8, 0.1, 1.0);
+    public static final ModConfigSpec.DoubleValue COUNTDOWN_MAX_RATE = B.comment("The fastest a pre-meltdown or meltdown countdown can run, as a multiple of normal speed.")
+            .defineInRange("countdownMaxRate", 3.0, 1.0, 10.0);
+    public static final ModConfigSpec.IntValue STACKED_FAILURE_STABILITY = B.comment("Failures stack, and the ones underneath keep running: their timers count down and run out as usual.",
+                    "Each one left running costs this much stability (%).")
+            .defineInRange("stackedFailureStability", 10, 0, 100);
+    public static final ModConfigSpec.IntValue UNATTENDED_PENALTY_SECONDS = B.comment("Seconds taken off a pre-meltdown countdown when a failure underneath it runs out.")
+            .defineInRange("unattendedFailurePenaltySeconds", 20, 0, 3600);
     public static final ModConfigSpec.IntValue MELTDOWN_1_PULL = B.comment("How far meltdown phase 1 pulls in mobs, players and items, in blocks.")
             .defineInRange("meltdownPhase1Pull", 20, 0, 128);
     public static final ModConfigSpec.IntValue MELTDOWN_2_PULL = B.comment("How far meltdown phase 2 pulls in mobs, players and items, in blocks.")
@@ -128,6 +146,12 @@ public final class ReactorConfig {
                     "the ring, down into the ground too) and swallows them as mass, 1 per block. In a failure the sphere grows",
                     "past the ring (that part also needs destroyBlocks).")
             .define("pullBlocks", true);
+    public static final ModConfigSpec.BooleanValue PULL_FLUIDS = B.comment("Whether a running reactor's black hole drains liquids (water, lava, modded fluids, the water in",
+                    "waterlogged blocks) in its sphere of influence, from the surface down, as mass (see fluidMass). Outside the ring",
+                    "it also needs destroyBlocks.")
+            .define("pullFluids", true);
+    public static final ModConfigSpec.IntValue FLUID_MASS = B.comment("Mass a black hole gets from each liquid source block (a bucketful) it drains.")
+            .defineInRange("fluidMass", 1, 0, 1_000_000);
     public static final ModConfigSpec.IntValue MAX_BLOCKS_IN_FLIGHT = B.comment("Most torn-loose blocks flying into the black hole at once (each is an entity; lower it if it lags).")
             .defineInRange("maxBlocksInFlight", 300, 0, 5000);
     public static final ModConfigSpec.BooleanValue DESTROY_BLOCKS = B.comment("Whether a reactor collapse destroys blocks. Off: no crater (from a collapse or a Black Hole Bomb),",

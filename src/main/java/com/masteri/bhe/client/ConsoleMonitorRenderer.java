@@ -90,8 +90,8 @@ public class ConsoleMonitorRenderer implements BlockEntityRenderer<ControlConsol
         Component stateText = Component.translatable(state.translationKey()).withStyle(state.color);
         text(buffers, m, Component.translatable("gui.masteris_bhe.state", stateText), 8, 8, TEXT);
         if (state.isAlarm()) {
-            Component timer = Component.translatable("gui.masteris_bhe.timer", r.timerSeconds());
-            text(buffers, m, timer, W - 8 - font.width(timer), 8, 0xFFFF6060);
+            Component timer = timerText(r);
+            text(buffers, m, timer, ControlConsoleBlock.MUTE_X - 4 - font.width(timer), 8, 0xFFFF6060);
         }
         Component line = null;
         int color = 0xFFFFB040;
@@ -111,9 +111,7 @@ public class ConsoleMonitorRenderer implements BlockEntityRenderer<ControlConsol
                     ? Component.translatable("gui.masteris_bhe.fault." + waiting.name().toLowerCase(),
                             waiting == ReactorCoreBlockEntity.Fault.SINGULARITY_REBOUND ? "" : ReactorCoreBlockEntity.sideNames(r.pendingFaultMask()))
                     : Component.translatable(r.pendingState().translationKey());
-            line = r.pendingCount() > 1
-                    ? Component.translatable("gui.masteris_bhe.monitor.pending_more", what, r.pendingCount() - 1)
-                    : Component.translatable("gui.masteris_bhe.monitor.pending", what);
+            line = pendingLine(r, what);
             color = 0xFFFF9050;
         } else if (r.unpoweredStabilizers() > 0) {
             // Stability is draining toward 0 until the stabilizers get power.
@@ -126,6 +124,22 @@ public class ConsoleMonitorRenderer implements BlockEntityRenderer<ControlConsol
             color = DIM;
         }
         if (line != null) text(buffers, m, line, 8, 19, color);
+    }
+
+    /** "T-42s". */
+    static Component timerText(ReactorReadout r) {
+        return Component.translatable("gui.masteris_bhe.timer", r.timerSeconds());
+    }
+
+    /** What's waiting underneath, with its countdown (it keeps running), and how many more there are. */
+    static Component pendingLine(ReactorReadout r, Component what) {
+        int more = r.pendingCount() - 1, seconds = r.pendingTimerSeconds();
+        if (seconds > 0) {
+            return more > 0 ? Component.translatable("gui.masteris_bhe.monitor.running_more", what, seconds, more)
+                    : Component.translatable("gui.masteris_bhe.monitor.running", what, seconds);
+        }
+        return more > 0 ? Component.translatable("gui.masteris_bhe.monitor.pending_more", what, more)
+                : Component.translatable("gui.masteris_bhe.monitor.pending", what);
     }
 
     private void bars(MultiBufferSource buffers, Matrix4f m, ReactorReadout r) {
@@ -211,6 +225,11 @@ public class ConsoleMonitorRenderer implements BlockEntityRenderer<ControlConsol
                 label = Component.translatable(r.ventArmed() ? "gui.masteris_bhe.button.vent_confirm" : "gui.masteris_bhe.button.vent")
                         .withStyle(r.ventArmed() ? ChatFormatting.RED : ChatFormatting.GOLD);
                 face = 0xFF3A2410;
+            } else if (b.id() == ReactorCoreBlockEntity.BUTTON_MUTE) {
+                // Amber while silenced (until pressed again); red while an alarm is sounding, so it's easy to find.
+                label = Component.translatable(r.alarmMuted() ? "gui.masteris_bhe.button.unmute" : "gui.masteris_bhe.button.mute")
+                        .withStyle(r.alarmMuted() ? ChatFormatting.GOLD : ChatFormatting.WHITE);
+                face = r.alarmMuted() ? 0xFF3A3010 : r.state().isAlarm() ? 0xFF4A1A1A : face;
             } else if (b.id() == ReactorCoreBlockEntity.BUTTON_JUMP_START && r.state().isFault()) {
                 label = Component.translatable("gui.masteris_bhe.button.reset")
                         .withStyle(r.faultFixed() ? ChatFormatting.GREEN : ChatFormatting.DARK_GRAY);

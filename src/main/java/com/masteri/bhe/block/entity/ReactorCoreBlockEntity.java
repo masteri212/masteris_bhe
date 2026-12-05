@@ -50,7 +50,9 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.BucketPickup;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -71,8 +73,8 @@ import java.util.WeakHashMap;
 public class ReactorCoreBlockEntity extends BlockEntity {
     public static final int BUTTON_IGNITE = 0, BUTTON_SHUTDOWN = 1, BUTTON_SCRAM = 2, BUTTON_OFFSET_DOWN = 3,
             BUTTON_OFFSET_UP = 4, BUTTON_LASER_DOWN = 5, BUTTON_LASER_UP = 6, BUTTON_JUMP_START = 7, BUTTON_VENT = 8,
-            BUTTON_TRIM_NW = 9, BUTTON_TRIM_SE = 10;
-    public static final int DATA_SIZE = 33;
+            BUTTON_TRIM_NW = 9, BUTTON_TRIM_SE = 10, BUTTON_MUTE = 11;
+    public static final int DATA_SIZE = 35;
 
     private static final int RECHECK_INTERVAL = 40;
     private static final double MIN_PULL_SCALE = 0.5, MAX_PULL_SCALE = 3.0;
@@ -110,6 +112,15 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     /** Ticks the beam stays drawn after the laser last fired, so a laser fed in bursts doesn't flicker. */
     private int laserGlowTicks;
     private static final int LASER_GLOW_TICKS = 20;
+    /** The crew silenced the alarm. It stays silent until they turn it back on. */
+    private boolean alarmMuted;
+    /**
+     * The part of a tick a pre-meltdown or meltdown countdown has run past the whole ticks taken off its timer (it
+     * runs faster or slower with the reactor's state; see countdownRate).
+     */
+    private double countdownCarry;
+    /** The state timer before this tick's countdown, to catch it passing a mark (the phase 2 implosion). */
+    private int timerBefore;
 
     // Visual state, synced to clients for the renderer (see getUpdateTag).
     private static final int SYNC_INTERVAL = 5;
@@ -183,6 +194,9 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     private int massCursor, lastAbsorbSound;
     // Block pull: a cursor sweeping the sphere of influence, nearest the core first, for blocks to tear loose.
     private static final int BLOCK_SCAN_PER_TICK = 400, MAX_TORN_PER_TICK = 6;
+    /** Liquid source blocks drained per tick (twice that once the pull escapes the ring), and the last drain sound. */
+    private static final int MAX_DRAINED_PER_TICK = 4;
+    private int lastDrainSound;
     // Lag guards: at most ReactorConfig.MAX_BLOCKS_IN_FLIGHT torn blocks in the air, a capped number of
     // line-of-sight checks per tick, and a block still flying after this long is swallowed where it is.
     private static final int SIGHT_CHECKS_PER_TICK = 64, MAX_FLIGHT_TICKS = 200;
@@ -211,7 +225,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
                 case 4 -> offset;
                 case 5 -> targetOffset;
                 case 6 -> laserPower;
-                case 7 -> Math.max(0, stateTimer / 20);
+                case 7 -> secondsLeft();
                 case 8 -> energy.getEnergyStored() & 0xFFFF;
                 case 9 -> energy.getEnergyStored() >>> 16;
                 case 10 -> mass & 0xFFFF;
@@ -231,12 +245,14 @@ public class ReactorCoreBlockEntity extends BlockEntity {
                 case 24 -> (int) Math.round(wobble);
                 case 25 -> axialTrim;
                 case 26 -> suspended.size();
-                case 27 -> suspended.isEmpty() ? 0 : suspended.peek().state().ordinal();
-                case 28 -> suspended.isEmpty() ? 0 : suspended.peek().fault().ordinal();
-                case 29 -> suspended.isEmpty() ? 0 : suspended.peek().faultMask();
+                case 27 -> suspended.isEmpty() ? 0 : mostUrgentSuspended().state().ordinal();
+                case 28 -> suspended.isEmpty() ? 0 : mostUrgentSuspended().fault().ordinal();
+                case 29 -> suspended.isEmpty() ? 0 : mostUrgentSuspended().faultMask();
                 case 30 -> spin >>> 16;
                 case 31 -> band >>> 16;
-                case 32 -> state.generates() ? unpoweredStabilizers : 0;
+                case 32 -> state.spins() ? unpoweredStabilizers : 0;
+                case 33 -> suspended.isEmpty() || !mostUrgentSuspended().timed() ? 0 : (mostUrgentSuspended().timer() + 19) / 20;
+                case 34 -> alarmMuted ? 1 : 0;
                 default -> 0;
             };
         }
@@ -270,6 +286,20 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     public boolean isFaultFixed() { return faultFixed; }
     public boolean isLanceFormed() { return lanceFormed; }
     public boolean isAxialFormed() { return axialFormed; }
+    public boolean isAlarmMuted() { return alarmMuted; }
+    /** Failures going on right now: the current one (if the reactor is failing) and every one running underneath. */
+    public int activeFailures() {
+        boolean failing = state == ReactorState.DISC_STALL || state.isFault() || state == ReactorState.PRE_MELTDOWN || state.isMeltdown();
+        return (failing ? 1 : 0) + backgroundFailures();
+    }
+
+    /**
+     * Seconds left on the current countdown. Pre-meltdown and the meltdowns take time off faster or slower with the
+     * reactor's state (see countdownRate), so there they drop faster than one a second when it's doing badly.
+     */
+    private int secondsLeft() {
+        return stateTimer <= 0 ? 0 : (stateTimer + 19) / 20;
+    }
 
     /** Whether the {@code dir} stabilizer's emitter is still standing. Its beam only fires if it is (both sides). */
     public boolean hasEmitter(Direction dir) {
@@ -563,6 +593,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
 
         if (laserGlowTicks > 0) laserGlowTicks--; // runReactor resets it whenever the laser fires
         laserFiring = laserGlowTicks > 0;
+        timerBefore = stateTimer;
         switch (state) {
             case OFFLINE -> {
                 rpm = towardZero(rpm, 50);
@@ -616,23 +647,27 @@ public class ReactorCoreBlockEntity extends BlockEntity {
                     broadcast(Component.translatable("message.masteris_bhe.reactor.recovered").withStyle(ChatFormatting.GREEN));
                     if (level instanceof ServerLevel server) Advancements.awardNearby(server, worldPosition, 64, Advancements.CLOSE_CALL);
                     if (!resumeSuspended()) enterState(ReactorState.WARNING, 0);
-                } else if (--stateTimer <= 0) {
+                } else if (countDown()) {
                     enterState(ReactorState.MELTDOWN_1, ReactorConfig.MELTDOWN_1_SECONDS.get() * 20);
                 }
             }
             case MELTDOWN_1 -> {
+                // The controls stay live: they can't save the core, but they set how fast the countdown runs.
+                runReactor();
                 meltdownEffects(ReactorConfig.MELTDOWN_1_PULL.get(), 0.04, 2.0F);
-                if (--stateTimer <= 0) enterState(ReactorState.MELTDOWN_2, ReactorConfig.MELTDOWN_2_SECONDS.get() * 20);
+                if (countDown()) enterState(ReactorState.MELTDOWN_2, ReactorConfig.MELTDOWN_2_SECONDS.get() * 20);
             }
             case MELTDOWN_2 -> {
+                runReactor();
                 meltdownEffects(ReactorConfig.MELTDOWN_2_PULL.get(), 0.10, 4.0F);
-                if (--stateTimer <= 0) {
+                if (countDown()) {
                     collapse();
                     return; // the core is gone
                 }
             }
         }
 
+        tickSuspended();
         failureEffects();
 
         soundAlarm();
@@ -721,8 +756,37 @@ public class ReactorCoreBlockEntity extends BlockEntity {
                 - (speed > safeRpm ? (speed - safeRpm) / 100.0 * spinShake : 0)
                 - (totalMass < ReactorConfig.WARNING_MASS.get() ? 20 : 0)
                 - Math.max(0, Math.abs(wobble) - WOBBLE_SAFE) * 0.3
-                - ReactorConfig.UNPOWERED_STABILITY_LOSS.get() * unpoweredStabilizers / (double) stabilizerCount;
-        stability = Mth.clamp(stability + Mth.clamp(target - stability, -0.2, 0.2), 0, 100);
+                - ReactorConfig.UNPOWERED_STABILITY_LOSS.get() * unpoweredStabilizers / (double) stabilizerCount
+                - lightCoreLoss()
+                - ReactorConfig.STACKED_FAILURE_STABILITY.get() * backgroundFailures();
+        stability = Mth.clamp(stability + Mth.clamp(target - stability, -0.2, 0.2) + flutter(spinShake), 0, 100);
+    }
+
+    /** Ignition minimum of mass for the whole core: all four stabilizers at minMassPerStabilizer. */
+    private static double ignitionMass() {
+        return 4.0 * ReactorConfig.MIN_MASS_PER_STABILIZER.get();
+    }
+
+    /** The mass at which the core holds steady (see the steadyMass config). */
+    private static double steadyMass() {
+        return ignitionMass() * ReactorConfig.STEADY_MASS.get();
+    }
+
+    /**
+     * What a light core costs in stability just for being light: lightCoreInstability at the ignition minimum, falling
+     * to nothing at the steady mass.
+     */
+    private double lightCoreLoss() {
+        double steady = steadyMass(), min = ignitionMass();
+        if (steady <= min || totalMass >= steady) return 0;
+        double light = Mth.clamp((steady - totalMass) / (steady - min), 0, 1);
+        return ReactorConfig.LIGHT_CORE_INSTABILITY.get() * light;
+    }
+
+    /** A light core's stability doesn't sit still: it flutters, more the lighter it is. Nothing at the steady mass. */
+    private double flutter(double spinShake) {
+        if (level == null || spinShake <= 1 || ReactorConfig.LIGHT_CORE_INSTABILITY.get() <= 0) return 0;
+        return (level.random.nextDouble() * 2 - 1) * 0.1 * (spinShake - 1);
     }
 
     // ------------------------------------------------------------------ resonance and precession
@@ -790,12 +854,12 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     }
 
     /**
-     * How much the spin shakes the core: 1 at the ignition minimum (all four stabilizers at their minimum),
-     * smaller with more mass, bigger with less: (minimum / mass) ^ massSteadiness, kept between minSpinShake and
+     * How much the spin shakes the core: 1 at the steady mass (twice the ignition minimum by default), smaller with
+     * more mass, bigger with less: (steady mass / mass) ^ massSteadiness, kept between minSpinShake and
      * maxSpinShake. It scales what the offset and overspin cost in stability, ring stress and the disc's wobble.
      */
     private double spinShake() {
-        double reference = 4.0 * ReactorConfig.MIN_MASS_PER_STABILIZER.get();
+        double reference = steadyMass();
         if (reference <= 0) return 1;
         double shake = Math.pow(reference / Math.max(1, totalMass), ReactorConfig.MASS_STEADINESS.get());
         return Mth.clamp(shake, ReactorConfig.MIN_SPIN_SHAKE.get(), Math.max(ReactorConfig.MIN_SPIN_SHAKE.get(), ReactorConfig.MAX_SPIN_SHAKE.get()));
@@ -840,8 +904,11 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         energy.generate((long) (ReactorConfig.RF_PER_RPM_SQUARED.get() * rpm * rpm * 200));
         rpm = 0;
         stability = Math.max(0, stability - 15);
-        escalate(ReactorState.DISC_STALL, ReactorConfig.STALL_SECONDS.get() * 20);
         playSound(ModSounds.REACTOR_STALL.get(), 1.0F);
+        // In a meltdown the disc can still stall (it costs stability, so the countdown speeds up), but the meltdown
+        // goes on: there's no stall to recover from any more.
+        if (state.isMeltdown()) return;
+        escalate(ReactorState.DISC_STALL, ReactorConfig.STALL_SECONDS.get() * 20);
         broadcast(Component.translatable("message.masteris_bhe.reactor.disc_stall").withStyle(ChatFormatting.GOLD));
     }
 
@@ -877,14 +944,133 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     // ------------------------------------------------------------------ stacked failures
 
     /**
-     * A failure (or a shutdown) that a newer failure interrupted. It waits underneath, paused, and comes back as it
-     * was, same stabilizers, same fix, same time left, once the newer one is dealt with. A meltdown, a vent or going
-     * offline clears them all.
+     * A failure (or a shutdown) that a newer failure interrupted. It waits underneath and comes back, same stabilizers,
+     * same fix, once the newer one is dealt with. It doesn't wait paused: a failure underneath keeps its timer running,
+     * costs stability while it's left (stackedFailureStability), and runs out as it would on top (see tickSuspended).
+     * Its fix can be made while it waits (realigning an emitter, recalibrating a lens). A shutdown underneath just
+     * waits. A meltdown, a vent or going offline clears them all.
      */
     private record Suspended(ReactorState state, int timer, int duration, Fault fault, int faultMask, boolean faultFixed,
-                             Fault pendingFault, int shutdownTicks) {}
+                             Fault pendingFault, int shutdownTicks) {
+        /** A failure with a countdown (not a shutdown, which only waits). */
+        boolean timed() {
+            return state == ReactorState.DISC_STALL || state.isFault() || state == ReactorState.PRE_MELTDOWN;
+        }
+
+        Suspended withTimer(int t) {
+            return new Suspended(state, t, duration, fault, faultMask, faultFixed, pendingFault, shutdownTicks);
+        }
+
+        Suspended withFaultMask(int mask) {
+            return new Suspended(state, timer, duration, fault, mask, faultFixed, pendingFault, shutdownTicks);
+        }
+    }
 
     private final java.util.ArrayDeque<Suspended> suspended = new java.util.ArrayDeque<>();
+
+    /** How many failures are running underneath the current one. */
+    private int backgroundFailures() {
+        int n = 0;
+        for (Suspended s : suspended) if (s.timed()) n++;
+        return n;
+    }
+
+    /** The waiting failure closest to running out (the one the console shows), or the top one if none is timed. */
+    private Suspended mostUrgentSuspended() {
+        Suspended best = null;
+        for (Suspended s : suspended) {
+            if (s.timed() && (best == null || s.timer() < best.timer())) best = s;
+        }
+        return best != null ? best : suspended.peek();
+    }
+
+    /**
+     * The failures underneath count down too. One that runs out gets worse just as it would on top: a pre-meltdown
+     * starts the meltdown; a stall or fault drives the reactor into pre-meltdown (or, if it's already there, takes
+     * time off the countdown) and goes on waiting with half its time back.
+     */
+    private void tickSuspended() {
+        if (suspended.isEmpty() || preview != null || state == ReactorState.OFFLINE || state.isMeltdown()) return;
+        List<Suspended> list = new ArrayList<>(suspended);
+        Suspended expired = null;
+        int expiredAt = -1;
+        for (int i = 0; i < list.size(); i++) {
+            Suspended s = list.get(i);
+            if (!s.timed()) continue;
+            int t = s.timer() - 1;
+            if (t <= 0 && expired == null) {
+                expired = s;
+                expiredAt = i;
+            } else {
+                list.set(i, s.withTimer(Math.max(1, t)));
+            }
+        }
+        if (expired == null) {
+            suspended.clear();
+            suspended.addAll(list);
+            return;
+        }
+        Component what = describe(expired);
+        broadcast(Component.translatable("message.masteris_bhe.reactor.unattended", what).withStyle(ChatFormatting.RED));
+        if (expired.state() == ReactorState.PRE_MELTDOWN) {
+            enterState(ReactorState.MELTDOWN_1, ReactorConfig.MELTDOWN_1_SECONDS.get() * 20); // clears the rest
+            return;
+        }
+        // It got worse but isn't over: it waits on, where it was, with half its time back.
+        list.set(expiredAt, expired.withTimer(Math.max(15 * 20, expired.duration() / 2)));
+        suspended.clear();
+        suspended.addAll(list);
+        if (state == ReactorState.PRE_MELTDOWN) {
+            stateTimer = Math.max(1, stateTimer - ReactorConfig.UNATTENDED_PENALTY_SECONDS.get() * 20);
+            playSound(ModSounds.REACTOR_ALARM.get(), 0.7F);
+            return;
+        }
+        // A pre-meltdown already waiting underneath comes to the top, countdown and all; otherwise a new one starts.
+        Suspended earlier = null;
+        for (Suspended s : suspended) {
+            if (s.state() == ReactorState.PRE_MELTDOWN) {
+                earlier = s;
+                break;
+            }
+        }
+        if (earlier != null) {
+            suspended.remove(earlier);
+            if (resumable(state)) suspendCurrent(stateTimer);
+            restore(earlier);
+        } else {
+            escalate(ReactorState.PRE_MELTDOWN, ReactorConfig.PRE_MELTDOWN_SECONDS.get() * 20);
+        }
+    }
+
+    /** Every failure going on, the current one first, for computers (see ReactorPeripheral#getFailures). */
+    public List<java.util.Map<String, Object>> describeFailures() {
+        List<java.util.Map<String, Object>> list = new ArrayList<>();
+        boolean failing = state == ReactorState.DISC_STALL || state.isFault() || state == ReactorState.PRE_MELTDOWN || state.isMeltdown();
+        if (failing) list.add(failureInfo(state, secondsLeft(), fault, faultMask));
+        for (Suspended s : suspended) {
+            if (s.timed()) list.add(failureInfo(s.state(), (s.timer() + 19) / 20, s.fault(), s.faultMask()));
+        }
+        return list;
+    }
+
+    private static java.util.Map<String, Object> failureInfo(ReactorState st, int seconds, Fault f, int mask) {
+        java.util.Map<String, Object> info = new java.util.LinkedHashMap<>();
+        info.put("state", st.name().toLowerCase());
+        info.put("timer", seconds);
+        if (f != Fault.NONE) info.put("fault", f.name().toLowerCase()); // left out (nil) when there's none
+        List<String> sides = new ArrayList<>();
+        for (Direction dir : Direction.Plane.HORIZONTAL) if ((mask & (1 << dir.get2DDataValue())) != 0) sides.add(dir.getName());
+        info.put("faultSides", sides);
+        return info;
+    }
+
+    /** "Disc stall", or a fault with its stabilizers, for chat and the console. */
+    private static Component describe(Suspended s) {
+        return s.fault() != Fault.NONE
+                ? Component.translatable("gui.masteris_bhe.fault." + s.fault().name().toLowerCase(),
+                        s.fault() == Fault.SINGULARITY_REBOUND ? "" : sideNames(s.faultMask()))
+                : Component.translatable(s.state().translationKey());
+    }
 
     /** Whether this state, interrupted, should come back afterwards: a failure in progress, or a shutdown. */
     private static boolean resumable(ReactorState state) {
@@ -928,10 +1114,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         Suspended s = suspended.poll();
         if (s == null) return false;
         restore(s);
-        Component what = s.fault() != Fault.NONE
-                ? Component.translatable("gui.masteris_bhe.fault." + s.fault().name().toLowerCase(),
-                        s.fault() == Fault.SINGULARITY_REBOUND ? "" : sideNames(s.faultMask()))
-                : Component.translatable(s.state().translationKey());
+        Component what = describe(s);
         broadcast(Component.translatable("message.masteris_bhe.reactor.resumed", what).withStyle(ChatFormatting.GOLD));
         playSound(ModSounds.REACTOR_BEEP_CONFIRM.get(), 0.9F);
         return true;
@@ -952,6 +1135,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     }
 
     private void enterState(ReactorState next, int timer) {
+        if (next != state) countdownCarry = 0;
         state = next;
         if (next.isMeltdown() || next == ReactorState.OFFLINE) suspended.clear(); // past all that, or all over
         if (next == ReactorState.OFFLINE) {
@@ -971,6 +1155,42 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         setChanged();
     }
 
+    // ------------------------------------------------------------------ countdown speed
+
+    /** The countdowns that run faster or slower with the reactor's state: pre-meltdown and both meltdown phases. */
+    private static boolean scaledCountdown(ReactorState s) {
+        return s == ReactorState.PRE_MELTDOWN || s.isMeltdown();
+    }
+
+    /**
+     * How fast the pre-meltdown or meltdown countdown runs, as a multiple of normal speed: faster for low stability,
+     * ring stress, overspin, a breach, too little mass and failures left running underneath; slower while the crew
+     * holds the reactor steady. Kept between countdownMinRate and countdownMaxRate. A typical pre-meltdown (stability
+     * in the teens or twenties, no stress) runs at about 1.2-1.3x.
+     */
+    private double countdownRate() {
+        double min = ReactorConfig.COUNTDOWN_MIN_RATE.get(), max = Math.max(min, ReactorConfig.COUNTDOWN_MAX_RATE.get());
+        double safe = ReactorConfig.SAFE_RPM.get(), speed = Math.abs(rpm);
+        double overspin = speed > safe ? Math.min(1, (speed - safe) / safe) : 0;
+        double rate = 0.5
+                + 0.9 * Mth.clamp(1 - stability / 100, 0, 1)
+                + 0.9 * Mth.clamp(stress / 100, 0, 1)
+                + 0.6 * overspin
+                + (breached ? 0.6 : 0)
+                + (totalMass < ReactorConfig.WARNING_MASS.get() ? 0.3 : 0)
+                + 0.3 * backgroundFailures();
+        return Mth.clamp(rate, min, max);
+    }
+
+    /** One tick of a scaled countdown. True once it has run out. */
+    private boolean countDown() {
+        countdownCarry += countdownRate();
+        int whole = (int) countdownCarry;
+        countdownCarry -= whole;
+        stateTimer -= whole;
+        return stateTimer <= 0;
+    }
+
     // ------------------------------------------------------------------ console buttons
 
     /** A console button. {@code player} is null when a computer pressed it (see {@link #remoteButton}). */
@@ -978,7 +1198,10 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         switch (id) {
             case BUTTON_IGNITE -> ignite(player);
             case BUTTON_SHUTDOWN -> {
-                if (state == ReactorState.STABLE || state == ReactorState.WARNING) {
+                if (state.isMeltdown()) {
+                    tell(player, "shutdown.meltdown", ChatFormatting.DARK_RED);
+                    playSound(ModSounds.REACTOR_BEEP_DENY.get(), 0.9F);
+                } else if (state == ReactorState.STABLE || state == ReactorState.WARNING) {
                     armShutdownFault();
                     enterState(ReactorState.SHUTTING_DOWN, 0);
                     tell(player, "shutdown", ChatFormatting.AQUA);
@@ -997,14 +1220,26 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             case BUTTON_VENT -> vent(player);
             case BUTTON_TRIM_NW -> { if (canAdjust()) axialTrim = Math.max(-MAX_TRIM, axialTrim - 1); }
             case BUTTON_TRIM_SE -> { if (canAdjust()) axialTrim = Math.min(MAX_TRIM, axialTrim + 1); }
+            case BUTTON_MUTE -> setAlarmMuted(player, !alarmMuted);
             default -> {}
         }
         setChanged();
         syncIfChanged(); // so the animations start right away
     }
 
+    /** The stabilizers, laser and trim can be set whenever the disc spins, meltdowns included. */
     private boolean canAdjust() {
-        return state == ReactorState.STABLE || state == ReactorState.WARNING || state == ReactorState.PRE_MELTDOWN;
+        return state == ReactorState.STABLE || state == ReactorState.WARNING || state == ReactorState.PRE_MELTDOWN
+                || state.isMeltdown();
+    }
+
+    /** Silences the alarm until it's turned back on, or turns it back on. */
+    public void setAlarmMuted(@Nullable Player player, boolean muted) {
+        if (muted == alarmMuted) return;
+        alarmMuted = muted;
+        tell(player, muted ? "alarm.muted" : "alarm.unmuted", muted ? ChatFormatting.GRAY : ChatFormatting.GOLD);
+        playSound(ModSounds.REACTOR_BEEP_CONFIRM.get(), muted ? 0.7F : 1.1F);
+        setChanged();
     }
 
     private void ignite(@Nullable Player player) {
@@ -1054,7 +1289,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     }
 
     private void scram(@Nullable Player player) {
-        if (!state.generates()) return;
+        if (!state.spins()) return;
         offset = targetOffset = 0;
         laserPower = 0;
         scrammed = true;
@@ -1062,6 +1297,8 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         scramEffects();
         if (Math.abs(rpm) > ReactorConfig.SCRAM_STALL_SPIN.get() * ReactorConfig.SAFE_RPM.get()) {
             enterDiscStall(); // snapping the stabilizers back at high spin stalls the disc
+        } else if (state.isMeltdown()) {
+            tell(player, "scram.meltdown", ChatFormatting.DARK_RED); // the beams are cut, but there's no shutting down now
         } else if (state != ReactorState.PRE_MELTDOWN) {
             armShutdownFault();
             enterState(ReactorState.SHUTTING_DOWN, 0);
@@ -1170,7 +1407,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             case MELTDOWN_2 -> {
                 // (phase 2's block pull is part of the black hole's reach now: see tearBlocks)
                 // The last few seconds: the core implodes before it goes.
-                if (stateTimer == 60) {
+                if (timerBefore > 60 && stateTimer <= 60) { // the countdown's speed varies, so catch it passing
                     playSound(ModSounds.REACTOR_IMPLODE.get(), 1.0F);
                 }
             }
@@ -1458,15 +1695,35 @@ public class ReactorCoreBlockEntity extends BlockEntity {
 
     private FixResult fixEmitter(BlockPos pos, Fault needed, net.minecraft.sounds.SoundEvent sound) {
         Direction dir = emitterSide(pos);
-        if (fault != needed || dir == null || !isFaulted(dir)) return FixResult.NOT_NEEDED;
-        faultMask &= ~(1 << dir.get2DDataValue());
+        if (dir == null) return FixResult.NOT_NEEDED;
+        int bit = 1 << dir.get2DDataValue();
+        int left;
+        if (fault == needed && (faultMask & bit) != 0) {
+            faultMask &= ~bit;
+            left = faultMask;
+        } else {
+            // A fault waiting underneath another failure can be fixed while it waits (its timer is running).
+            Suspended waiting = null;
+            for (Suspended s : suspended) {
+                if (s.fault() == needed && (s.faultMask() & bit) != 0) {
+                    waiting = s;
+                    break;
+                }
+            }
+            if (waiting == null) return FixResult.NOT_NEEDED;
+            List<Suspended> list = new ArrayList<>(suspended);
+            left = waiting.faultMask() & ~bit;
+            list.set(list.indexOf(waiting), waiting.withFaultMask(left));
+            suspended.clear();
+            suspended.addAll(list);
+        }
         if (level instanceof ServerLevel server) {
             server.sendParticles(ParticleTypes.END_ROD, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 20, 0.4, 0.4, 0.4, 0.05);
             level.playSound(null, pos, sound, SoundSource.BLOCKS, 1.0F, 1.2F);
         }
         setChanged();
         syncIfChanged();
-        return faultMask == 0 ? FixResult.ALL_FIXED : FixResult.FIXED;
+        return left == 0 ? FixResult.ALL_FIXED : FixResult.FIXED;
     }
 
     /** The moment a fault strikes. */
@@ -1582,6 +1839,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             default -> safe * 0.6;
         };
         // Loop the timer so the whole phase (and the phase 2 implosion) plays again and again.
+        timerBefore = stateTimer;
         if (stateDuration > 0 && --stateTimer <= 0) enterState(state, stateDuration);
         failureEffects();
         soundAlarm();
@@ -1726,14 +1984,17 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         loudSound(sound, 3.0F, pitch);
     }
 
-    /** A sound from the core that carries further: volume above 1 widens its range (16 blocks per 1). */
-    /** The alarm, every two seconds while the reactor is failing. It falls silent 10 s into meltdown phase 2. */
+    /**
+     * The alarm, every two seconds while the reactor is failing, unless the crew muted it. It falls silent 10 s into
+     * meltdown phase 2.
+     */
     private void soundAlarm() {
-        if (ticks % 40 != 0 || !state.isAlarm()) return;
+        if (ticks % 40 != 0 || !state.isAlarm() || alarmMuted) return;
         if (state == ReactorState.MELTDOWN_2 && stateDuration - stateTimer >= ALARM_PHASE_2_TICKS) return;
         playSound(state.isMeltdown() ? ModSounds.REACTOR_ALARM_MELTDOWN.get() : ModSounds.REACTOR_ALARM.get(), 1.0F);
     }
 
+    /** A sound from the core that carries further: volume above 1 widens its range (16 blocks per 1). */
     private void loudSound(net.minecraft.sounds.SoundEvent sound, float volume, float pitch) {
         if (level != null) level.playSound(null, worldPosition, sound, SoundSource.BLOCKS, volume, pitch);
     }
@@ -1751,7 +2012,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         double holeRadius = holeRadius() * stateHoleScale();
         double pullScale = massScale(MIN_PULL_SCALE, MAX_PULL_SCALE);
         AABB zone = new AABB(worldPosition).inflate(radius);
-        if (preview == null && ReactorConfig.PULL_BLOCKS.get()) tearBlocks(pullScale);
+        if (preview == null && (ReactorConfig.PULL_BLOCKS.get() || ReactorConfig.PULL_FLUIDS.get())) tearBlocks(pullScale);
         if (preview == null && SubLevelPull.hook != null) pullSubLevels(server, center, radius, pullScale);
         int inFlight = 0;
         for (Entity e : level.getEntitiesOfClass(Entity.class, zone,
@@ -1837,8 +2098,9 @@ public class ReactorCoreBlockEntity extends BlockEntity {
     /**
      * Sweeps the sphere of influence (see {@link #pullReach}) a slice per tick and tears loose a few exposed blocks
      * it finds, more with more mass and more in a failure. They fly in as falling blocks, so the ground under the core
-     * is slowly eaten into a bowl. Never liquids, unbreakable blocks or this mod's machines (see BlockContents); a block
-     * with storage takes its contents in with it. Until a meltdown the reactor's own
+     * is slowly eaten into a bowl. Never unbreakable blocks or this mod's machines (see BlockContents); a block
+     * with storage takes its contents in with it. Liquids are drained instead (see drainLiquid): a lake or the sea
+     * inside the reach is sucked down from its surface, and what's under it is only torn loose once it's uncovered. Until a meltdown the reactor's own
      * blocks are spared, so a breach can still be repaired, and the lance until phase 2 (phase 1's emergency vent needs it); outside the ring it also needs the
      * config's block destruction to be on.
      */
@@ -1856,15 +2118,17 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         boolean slowStructure = state == ReactorState.MELTDOWN_1;
         boolean structureDue = ticks - lastStructureTear >= STRUCTURE_TEAR_INTERVAL;
         int budget = (int) Math.max(1, Math.round(MAX_TORN_PER_TICK * pullScale / 2 * (escaped ? 2 : 1)));
-        budget = Math.min(budget, ReactorConfig.MAX_BLOCKS_IN_FLIGHT.get() - blocksInFlight);
-        if (budget <= 0) return;
+        budget = ReactorConfig.PULL_BLOCKS.get() ? Math.min(budget, ReactorConfig.MAX_BLOCKS_IN_FLIGHT.get() - blocksInFlight) : 0;
+        // Drained liquid doesn't fly in as an entity, so it has its own allowance.
+        int drainBudget = ReactorConfig.PULL_FLUIDS.get() ? (int) Math.max(1, Math.round(MAX_DRAINED_PER_TICK * pullScale * (escaped ? 2 : 1))) : 0;
+        if (budget <= 0 && drainBudget <= 0) return;
         int sightChecks = SIGHT_CHECKS_PER_TICK;
         double hole = holeRadius() * stateHoleScale();
         int scan = escaped ? BLOCK_SCAN_PER_TICK * 5 : BLOCK_SCAN_PER_TICK;
         Vec3 center = Vec3.atCenterOf(worldPosition);
         int[] offsets = sphereOffsets(r);
         int end = sphereEnd(r2);
-        for (int i = 0; i < scan && budget > 0; i++) {
+        for (int i = 0; i < scan && (budget > 0 || drainBudget > 0); i++) {
             // Nearest the core first, one shell at a time: a sweep runs outward until it has torn something, finishes
             // that shell (about a block thick) and starts again from the inside, so the hole grows as a sphere.
             if (scanIndex >= end) {
@@ -1886,12 +2150,28 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             BlockPos pos = worldPosition.offset(offset);
             if (!level.isLoaded(pos)) continue;
             BlockState block = level.getBlockState(pos);
-            if (!BlockContents.edible(level, pos, block) || !exposed(pos)) continue;
+            boolean liquid = drainable(block);
+            if (liquid) {
+                if (drainBudget <= 0 || !liquidReachable(pos)) continue;
+            } else if (budget <= 0 || !BlockContents.edible(level, pos, block) || !exposed(pos)) {
+                continue;
+            }
             if (sightChecks-- <= 0) {
                 scanIndex--; // out of checks for this tick: look at this one again next tick
                 break;
             }
             if (shielded(pos, center, hole, spareStructure || slowStructure, spareLance)) continue; // behind something the black hole can't take
+            if (liquid) {
+                if (drainLiquid(pos, block, center, hole)) {
+                    drainBudget--;
+                    if (sweepLimit < 0) {
+                        double d = Math.sqrt(d2);
+                        sweepLimit = (int) Math.ceil((d + 1) * (d + 1));
+                        sweepFrom = sphereStart((int) Math.floor(Math.max(0, d - 1.5) * Math.max(0, d - 1.5)));
+                    }
+                }
+                continue;
+            }
             BlockContents.Taken taken = level instanceof ServerLevel server ? BlockContents.take(server, pos) : BlockContents.Taken.NONE;
             FallingBlockEntity falling = FallingBlockEntity.fall(level, pos, com.masteri.bhe.block.Assemblable.plain(block));
             BlockContents.attach(falling, taken);
@@ -1986,7 +2266,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             if (at.equals(last) || at.equals(worldPosition)) continue;
             last = at.immutable();
             BlockState block = level.getBlockState(at);
-            if (block.isAir()) continue;
+            if (block.isAir() || block.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) continue; // it's drained, not a wall
             if (!BlockContents.edible(level, at, block)) return true;
             BlockPos offset = at.subtract(worldPosition);
             if ((spareStructure && structureOffsets().contains(offset)) || (spareLance && isLanceOffset(offset))) return true;
@@ -2085,6 +2365,65 @@ public class ReactorCoreBlockEntity extends BlockEntity {
             falling.setDeltaMovement(falling.getDeltaMovement().scale(0.2));
             falling.hurtMarked = true;
         }
+    }
+
+    // ------------------------------------------------------------------ liquids
+
+    /**
+     * A liquid source the black hole can drain: a pool of it (water, lava, any modded fluid with a bucket) or the water
+     * in a waterlogged block (the block itself stays, and can be torn loose once it's dry). Flowing liquid isn't
+     * drained: it dries up by itself once its source is gone.
+     */
+    private static boolean drainable(BlockState block) {
+        FluidState fluid = block.getFluidState();
+        return !fluid.isEmpty() && fluid.isSource() && block.getBlock() instanceof BucketPickup;
+    }
+
+    /**
+     * A liquid is drained from its surface down, like the ground: only a source touching air, or liquid that's
+     * already flowing away (where a neighbour was just drained). A lake empties from the top and the middle out.
+     */
+    private boolean liquidReachable(BlockPos pos) {
+        for (Direction dir : Direction.values()) {
+            BlockPos next = pos.relative(dir);
+            if (level.isEmptyBlock(next)) return true;
+            FluidState fluid = level.getFluidState(next);
+            if (!fluid.isEmpty() && !fluid.isSource()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Sucks one liquid source into the black hole: the block empties (as if a bucket took it), the core gains
+     * fluidMass, and a stream of the liquid is drawn in to the horizon. Returns false if nothing came out.
+     */
+    private boolean drainLiquid(BlockPos pos, BlockState block, Vec3 center, double hole) {
+        if (!(level instanceof ServerLevel server) || !(block.getBlock() instanceof BucketPickup pickup)) return false;
+        FluidState fluid = block.getFluidState();
+        boolean lava = fluid.is(net.minecraft.tags.FluidTags.LAVA);
+        boolean water = fluid.is(net.minecraft.tags.FluidTags.WATER);
+        ItemStack taken = pickup.pickupBlock(null, level, pos, block);
+        if (taken.isEmpty() && level.getBlockState(pos) == block) return false;
+        addAbsorbedMass(ReactorConfig.FLUID_MASS.get());
+        // The stream: specks of the liquid strung along the line to the black hole, a splash where it left.
+        Vec3 from = Vec3.atCenterOf(pos);
+        Vec3 to = center.add(from.subtract(center).normalize().scale(hole));
+        org.joml.Vector3f color = lava ? new org.joml.Vector3f(1.0F, 0.45F, 0.1F)
+                : water ? new org.joml.Vector3f(0.25F, 0.46F, 0.89F) : new org.joml.Vector3f(0.6F, 0.5F, 0.8F);
+        net.minecraft.core.particles.DustParticleOptions speck = new net.minecraft.core.particles.DustParticleOptions(color, 1.2F);
+        RandomSource rand = level.random;
+        for (int i = 0; i < 10; i++) {
+            Vec3 at = from.lerp(to, rand.nextDouble());
+            server.sendParticles(speck, at.x, at.y, at.z, 1, 0.12, 0.12, 0.12, 0);
+        }
+        server.sendParticles(lava ? ParticleTypes.LAVA : ParticleTypes.SPLASH, from.x, from.y + 0.4, from.z, lava ? 2 : 8, 0.3, 0.1, 0.3, 0.1);
+        if (lava && rand.nextInt(3) == 0) server.sendParticles(ParticleTypes.LARGE_SMOKE, from.x, from.y + 0.5, from.z, 2, 0.2, 0.1, 0.2, 0.02);
+        if (ticks - lastDrainSound >= 6) {
+            lastDrainSound = ticks;
+            level.playSound(null, pos, lava ? SoundEvents.BUCKET_FILL_LAVA : SoundEvents.BUCKET_FILL, SoundSource.BLOCKS,
+                    0.6F, 0.6F + rand.nextFloat() * 0.3F);
+        }
+        return true;
     }
 
     /** Blocks are only torn off a surface: something solid deep in the ground stays put until it's uncovered. */
@@ -2321,6 +2660,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         tag.putInt("StateTimer", stateTimer);
         tag.putInt("StateDuration", stateDuration);
         tag.putBoolean("Scrammed", scrammed);
+        tag.putBoolean("AlarmMuted", alarmMuted);
         tag.putBoolean("Breached", breached);
         tag.putString("Fault", fault.name());
         tag.putString("PendingFault", pendingFault.name());
@@ -2377,6 +2717,7 @@ public class ReactorCoreBlockEntity extends BlockEntity {
         breachSeq = tag.getInt("BreachSeq");
         fault = faultOf(tag.getString("Fault"));
         breached = tag.getBoolean("Breached");
+        alarmMuted = tag.getBoolean("AlarmMuted");
         pendingFault = faultOf(tag.getString("PendingFault"));
         faultMask = tag.getInt("FaultMask");
         faultFixed = tag.getBoolean("FaultFixed");
